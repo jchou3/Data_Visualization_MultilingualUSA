@@ -1,0 +1,107 @@
+---
+title: "Visualization 2"
+author: "Jocelyn Chou"
+date: "2026-10-27"
+output: pdf_document
+
+---
+
+```{r setup, include=FALSE}
+
+library(tidyverse)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(patchwork)
+library(ggridges)
+source("theme_languages.R")
+
+```
+
+```{r data, include = FALSE}
+
+df <- read.csv("Data/ACSPUMS5Y2024_NNAL_AGE.csv")
+
+
+df_long <- df %>%
+  rename(Language = Language.other.than.English.spoken.at.home)%>%
+  mutate(across(-Language, ~ parse_number(as.character(.x))))%>%
+  pivot_longer(
+    cols = -Language,
+    names_to = "age_bin",
+    values_to = "count"
+  ) %>%
+  mutate(
+    lo  = as.numeric(str_extract(age_bin, "\\d+")),
+    hi  = as.numeric(str_extract(age_bin, "\\d+$")),
+    age = (lo + hi) / 2
+  )
+
+smooth_df <- df_long %>%
+  mutate(count = replace_na(count, 0)) %>%
+  group_by(Language) %>%
+  group_modify(~ {
+    f <- splinefun(.x$age, .x$count, method = "monoH.FC")
+    tibble(age = seq(min(.x$age), max(.x$age), length.out = 300)) %>%
+      mutate(count = pmax(f(age), 0))
+  }) %>%
+  ungroup() %>%
+  mutate(height = count / max(df_long$count, na.rm = TRUE))
+
+
+smooth_df <- smooth_df %>%
+  group_by(Language) %>%
+  mutate(peak = max(count, na.rm = TRUE)) %>%
+  ungroup() %>%
+  mutate(height = (count / peak) * (peak / max(peak))^0.5)
+
+smooth_df <- smooth_df %>%
+  mutate(Language = factor(Language, levels = 
+                             c("Other Native North American languages", 
+                               "Uto-Aztecan languages", 
+                               "Dakota languages",
+                               "Apache languages",
+                               "Aleut languages",
+                               "Navajo",
+                               "Ojibwa"
+                               )))
+
+```
+
+```{r plot, echo = FALSE, fig.width=14, fig.height = 10}
+
+ridge <- ggplot(smooth_df, aes(x = age, y = Language, height = height)) +
+  geom_ridgeline(scale = 1.2, alpha = 0.7,  fill = "#E03616") +
+  scale_y_discrete(expand = expansion(add = c(0.2, 1))) +
+  theme_ridges() +
+  labs(
+    x = "Ages of Speakers",
+    y = "",
+    title = "Who speaks Native North American Languages?",
+    subtitle = "Age distributions of Native North American Language Speakers"
+  ) +
+  theme_lang(grid_x=FALSE, text_multi = 3.75) +
+  theme(legend.position = "none")
+
+```
+
+```{r}
+
+ggsave("Visualization_5.jpg", plot = ridge, width =18, height = 10)
+
+
+```
+
+The data comes from the Public Use Microdata Sample (PUMS) of the 2024 American Community Survey (ACS) collected over 5 years in the US [^1]. The number of speakers in 5 year age brackets for each Native North American language listed in the census responses is normalized to each language's peak number of speakers and then scaled to the square of the ratio of the language peak to the global peak. This is done to be able to see the languages with fewer speakers, without dismissing the difference in scale between languages. The main takeaway is that several populations of Native North American languages have their age distributions skewed towards their older populations, indicating a decline in the language among future generations. This is especially noticeable in Navajo, the largest population of speakers, as well as Apache languages, Uto-Aztecan languages, and Ojibwa.
+
+### AI Use Statement
+
+Claude was used for the following purposes:
+
+1. Code to smooth the age distribution counts. Provided code was thoroughly checked for accurate pipelines.
+
+2. Code to extract age bins from data columns. Code and resulting outputs were checked for accuracy.
+
+
+[^1]: U.S. Census Bureau. *2024 American Community Survey 5-Year Estimates: Public Use Microdata Sample (PUMS).* https://www.census.gov/programs-surveys/acs/microdata/access.html
+
